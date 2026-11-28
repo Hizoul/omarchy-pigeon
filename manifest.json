@@ -30,6 +30,7 @@
       "backfill": "all",
       "maxMessages": 200,
       "allowHttpActions": false,
+      "syncRead": false,
       "showCount": true,
       "showZero": false,
       "glyph": ""
@@ -46,6 +47,7 @@
       { "key": "backfill", "type": "string", "label": "History to load for a new topic (all, 12h, 3d, none)", "defaultValue": "all" },
       { "key": "maxMessages", "type": "integer", "label": "Messages kept in the inbox", "min": 20, "max": 2000, "step": 10, "defaultValue": 200 },
       { "key": "allowHttpActions", "type": "boolean", "label": "Allow publisher-defined HTTP actions", "defaultValue": false },
+      { "key": "syncRead", "type": "boolean", "label": "Clear read messages on the server (needs write access, ntfy 2.16+)", "defaultValue": false },
       { "key": "showCount", "type": "boolean", "label": "Show unread count next to the icon", "defaultValue": true },
       { "key": "showZero", "type": "boolean", "label": "Show the count even when it is zero", "defaultValue": false },
       { "key": "glyph", "type": "string", "label": "Custom bar glyph (leave empty for the pigeon)", "defaultValue": "" }

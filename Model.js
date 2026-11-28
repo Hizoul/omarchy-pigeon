@@ -429,11 +429,26 @@ function sequenceOf(msg) {
   return String((msg && (msg.sequenceId || msg.id)) || "")
 }
 
+function validSequenceId(value) {
+  return /^[-_A-Za-z0-9]{1,64}$/.test(String(value || ""))
+}
+
 function clearUrl(server, topic, sequenceId) {
   var base = String(server || "").replace(/\/+$/, "")
-  var seq = String(sequenceId || "")
-  if (!safeHttpUrl(base) || !validTopic(topic) || !seq) return ""
-  return base + "/" + String(topic) + "/" + encodeURIComponent(seq) + "/clear"
+  if (!safeHttpUrl(base) || !validTopic(topic) || !validSequenceId(sequenceId)) return ""
+  return base + "/" + String(topic) + "/" + String(sequenceId) + "/clear"
+}
+
+function clearOutcome(exitCode, code, topic) {
+  var c = Number(code || 0)
+  if (Number(exitCode) === 0 && c >= 200 && c < 300) return { ok: true, stop: "", drop: "", error: "" }
+  if (c === 401) return { ok: false, stop: "all", drop: "all", error: "Read sync stopped: unauthorized (401), check token / credentials" }
+  if (c === 403) return { ok: false, stop: "topic", drop: "topic", error: "Read sync stopped for #" + String(topic || "") + ": no write access (403)" }
+  if (c === 404) return { ok: false, stop: "all", drop: "all", error: "Read sync stopped: the server needs ntfy 2.16 or newer (404)" }
+  if (c === 429) return { ok: false, stop: "", drop: "all", error: "Read sync rate limited by the server (429), some messages stay unread there" }
+  if (c >= 500) return { ok: false, stop: "", drop: "", error: "Read sync failed: server error " + c }
+  if (c > 0) return { ok: false, stop: "", drop: "", error: "Read sync failed: HTTP " + c }
+  return { ok: false, stop: "", drop: "", error: "Read sync could not reach the server" }
 }
 
 function curlUrlConfig(url) {

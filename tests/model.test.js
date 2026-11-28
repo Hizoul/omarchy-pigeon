@@ -497,7 +497,8 @@ test("parseStreamLine classifies message_clear events", () => {
 
 test("clearUrl builds the ntfy clear path and rejects bad input", () => {
   assert.equal(Model.clearUrl("https://ntfy.example/", "alerts", "abc"), "https://ntfy.example/alerts/abc/clear")
-  assert.equal(Model.clearUrl("https://ntfy.example", "alerts", "a b/c"), "https://ntfy.example/alerts/a%20b%2Fc/clear")
+  assert.equal(Model.clearUrl("https://ntfy.example", "alerts", "a b/c"), "")
+  assert.equal(Model.clearUrl("https://ntfy.example", "alerts", "x".repeat(65)), "")
   assert.equal(Model.clearUrl("ftp://ntfy.example", "alerts", "abc"), "")
   assert.equal(Model.clearUrl("https://ntfy.example", "bad topic", "abc"), "")
   assert.equal(Model.clearUrl("https://ntfy.example", "alerts", ""), "")
@@ -512,4 +513,44 @@ test("sequenceOf prefers the sequence id and falls back to the message id", () =
 test("normalizeMessage keeps the sequence id, defaulting to the message id", () => {
   assert.equal(Model.normalizeMessage({ event: "message", id: "m1" }).sequenceId, "m1")
   assert.equal(Model.normalizeMessage({ event: "message", id: "m1", sequence_id: "s1" }).sequenceId, "s1")
+})
+
+test("validSequenceId matches the ntfy sequence id pattern", () => {
+  assert.equal(Model.validSequenceId("my-seq_123"), true)
+  assert.equal(Model.validSequenceId("x".repeat(64)), true)
+  assert.equal(Model.validSequenceId("x".repeat(65)), false)
+  assert.equal(Model.validSequenceId("a b"), false)
+  assert.equal(Model.validSequenceId("a/b"), false)
+  assert.equal(Model.validSequenceId(""), false)
+  assert.equal(Model.validSequenceId(null), false)
+})
+
+test("clearOutcome accepts 2xx only when curl exits cleanly", () => {
+  assert.deepEqual(Model.clearOutcome(0, 200, "alerts"), { ok: true, stop: "", drop: "", error: "" })
+  assert.equal(Model.clearOutcome(28, 200, "alerts").ok, false)
+  assert.equal(Model.clearOutcome(0, 0, "alerts").error, "Read sync could not reach the server")
+})
+
+test("clearOutcome stops read sync on 401, 403 and 404", () => {
+  const unauthorized = Model.clearOutcome(0, 401, "alerts")
+  assert.equal(unauthorized.stop, "all")
+  assert.equal(unauthorized.drop, "all")
+  const forbidden = Model.clearOutcome(0, 403, "alerts")
+  assert.equal(forbidden.stop, "topic")
+  assert.equal(forbidden.drop, "topic")
+  assert.match(forbidden.error, /#alerts/)
+  const missing = Model.clearOutcome(0, 404, "alerts")
+  assert.equal(missing.stop, "all")
+  assert.match(missing.error, /2\.16/)
+})
+
+test("clearOutcome drops the queue on 429 and keeps going on other errors", () => {
+  const limited = Model.clearOutcome(0, 429, "alerts")
+  assert.equal(limited.stop, "")
+  assert.equal(limited.drop, "all")
+  const server = Model.clearOutcome(0, 502, "alerts")
+  assert.equal(server.stop, "")
+  assert.equal(server.drop, "")
+  assert.match(server.error, /502/)
+  assert.equal(Model.clearOutcome(0, 400, "alerts").error, "Read sync failed: HTTP 400")
 })

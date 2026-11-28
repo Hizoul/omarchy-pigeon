@@ -104,6 +104,7 @@ Panel {
   property bool dSound: false
   property int dMinPriority: 2
   property bool dAllowHttp: false
+  property bool dSyncRead: false
   property bool dShowCount: true
   property bool dShowZero: false
   property string dGlyph: ""
@@ -141,6 +142,11 @@ Panel {
     }
     if (muted) parts.push(Model.muteLabel(service.muteUntil, nowMs))
     return parts
+  }
+  readonly property string errorText: {
+    if (!service) return ""
+    if (service.status === "error" && service.lastError !== "") return service.lastError
+    return service.syncError
   }
   property int statusIndex: 0
   onStatusPartsChanged: if (statusIndex >= statusParts.length) statusIndex = 0
@@ -320,6 +326,7 @@ Panel {
     dSound = asBool(currentSetting("sound", false), false)
     dMinPriority = Model.clampPriority(currentSetting("toastMinPriority", 2))
     dAllowHttp = asBool(currentSetting("allowHttpActions", false), false)
+    dSyncRead = asBool(currentSetting("syncRead", false), false)
     dShowCount = asBool(currentSetting("showCount", true), true)
     dShowZero = asBool(currentSetting("showZero", false), false)
     dGlyph = String(currentSetting("glyph", ""))
@@ -397,6 +404,7 @@ Panel {
     entry.sound = dSound
     entry.toastMinPriority = dMinPriority
     entry.allowHttpActions = dAllowHttp
+    entry.syncRead = dSyncRead
     entry.showCount = dShowCount
     entry.showZero = dShowZero
     entry.glyph = dGlyph.trim()
@@ -767,6 +775,13 @@ Panel {
               }
             }
 
+            SettingsToggle {
+              label: "Sync read state"
+              description: "Clear messages on the server when you read them. Needs write access and ntfy 2.16 or newer"
+              checked: root.dSyncRead
+              onClicked: root.dSyncRead = !root.dSyncRead
+            }
+
             PanelSectionHeader { text: "NOTIFICATIONS"; foreground: root.fg; fontFamily: root.fontFamily; topPadding: Style.space(6) }
 
             SettingsToggle {
@@ -960,10 +975,10 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          visible: !root.settingsOpen && root.configured && root.service && root.service.status === "error" && root.service.lastError !== ""
+          visible: !root.settingsOpen && root.configured && root.errorText !== ""
           width: parent.width
           wrapMode: Text.Wrap
-          text: root.service ? root.service.lastError : ""
+          text: root.errorText
           color: root.urgentColor
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

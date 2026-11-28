@@ -18,7 +18,7 @@ and an entry in a themed popup inbox.
 - Optional chime with each toast
 - IPC for scripts through `omarchy-shell`
 - Inbox and read state survive shell restarts
-- Marking messages read clears them on the ntfy server, so other ntfy clients show them read. Clears from other clients are applied here
+- Optional read sync: marking messages read clears them on the ntfy server, so other ntfy clients show them read. Clears from other clients are always applied here
 
 ## Requirements
 
@@ -69,6 +69,7 @@ between fields. It writes to the widget entry in `~/.config/omarchy/shell.json`,
 | `backfill` | `all` | History to load for a new topic: `all`, `12h`, `3d`, or `none` |
 | `maxMessages` | `200` | Messages kept in the inbox |
 | `allowHttpActions` | `false` | Let publisher defined `http` actions run |
+| `syncRead` | `false` | Clear messages on the server when you mark them read. Needs write access to the topic and ntfy 2.16 or newer |
 | `showCount` | `true` | Show the unread count next to the glyph |
 | `showZero` | `false` | Show the count even when it is zero |
 | `glyph` | `""` | Replace the pigeon with your own glyph |
@@ -83,6 +84,8 @@ omarchy bar set xyzlab.pigeon topics alerts,backups,home
 ```
 
 Auth and topic errors (401, 403, 404) show in the panel header and retry once a minute.
+
+Read sync errors show in the panel header too. A 403 stops read sync for that topic, a 401 or 404 stops it for the server, until settings change. Each clear counts as a published message against the server's rate limit and daily quota, so marking a large inbox read can hit a 429 on ntfy.sh.
 
 ## Usage
 
@@ -131,7 +134,7 @@ omarchy-shell shell toggle xyzlab.pigeon '{}'
 
 | Command | Effect |
 | --- | --- |
-| `status` | JSON with state, unread and urgent counts, topics, last error |
+| `status` | JSON with state, unread and urgent counts, topics, last error, read sync error |
 | `publish <topic> <title> <message>` | Publish through the configured server |
 | `mute <seconds>` | Mute toasts, `-1` mutes until `unmute` |
 | `reload` | Re-fetch the backfill window from the server |

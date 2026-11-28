@@ -78,6 +78,7 @@ Item {
   readonly property string backfill: String(setting("backfill", "all"))
   readonly property int maxMessages: Math.max(20, parseInt(setting("maxMessages", 200), 10) || 200)
   readonly property bool allowHttpActions: boolSetting("allowHttpActions", false)
+  readonly property bool syncRead: boolSetting("syncRead", false)
   readonly property bool configured: server !== "" && topics.length > 0
 
   property var subscribedTopics: []
@@ -624,13 +625,23 @@ Item {
   }
 
   property var clearQueue: []
+  property var clearStopped: ({})
+  property string syncError: ""
+  readonly property string clearKey: server + "\n" + authHeader + "\n" + syncRead
+  onClearKeyChanged: {
+    clearStopped = ({})
+    syncError = ""
+    if (!syncRead) clearQueue = []
+  }
 
   function queueClears(list) {
-    if (!server || authIncomplete) return
+    if (!syncRead || clearStopped["*"] === true || !server || authIncomplete) return
     var jobs = []
     for (var i = 0; i < list.length; i++) {
-      var seq = Model.sequenceOf(list[i])
-      if (seq && Model.clearUrl(server, list[i].topic, seq)) jobs.push({ topic: list[i].topic, sequenceId: seq })
+      var topic = list[i].topic
+      if (clearStopped[topic] === true) continue
+      var url = Model.clearUrl(server, topic, Model.sequenceOf(list[i]))
+      if (url) jobs.push({ topic: topic, url: url, auth: authHeader })
     }
     if (!jobs.length) return
     clearQueue = clearQueue.concat(jobs).slice(-Model.LIMITS.clearQueue)
@@ -641,23 +652,49 @@ Item {
     while (!clearProc.running && clearQueue.length) {
       var job = clearQueue[0]
       clearQueue = clearQueue.slice(1)
-      var config = Model.curlUrlConfig(Model.clearUrl(server, job.topic, job.sequenceId))
+      var config = Model.curlUrlConfig(job.url)
       if (!config) continue
+      clearProc.topic = job.topic
+      clearProc.auth = job.auth
       clearProc.urlConfig = config
       clearProc.running = true
     }
   }
 
+  function finishClear(exitCode, code, topic) {
+    var outcome = Model.clearOutcome(exitCode, code, topic)
+    if (outcome.ok) {
+      if (syncError && Object.keys(clearStopped).length === 0) syncError = ""
+    } else {
+      syncError = outcome.error
+      if (outcome.stop) {
+        var stopped = {}
+        for (var k in clearStopped) stopped[k] = true
+        stopped[outcome.stop === "all" ? "*" : topic] = true
+        clearStopped = stopped
+      }
+      if (outcome.drop === "all") clearQueue = []
+      else if (outcome.drop === "topic") clearQueue = clearQueue.filter(function(j) { return j.topic !== topic })
+    }
+    runNextClear()
+  }
+
   Process {
     id: clearProc
+    property string topic: ""
+    property string auth: ""
     property string urlConfig: ""
-    environment: ({ PIGEON_AUTH: root.authHeader, PIGEON_URL: urlConfig })
+    environment: ({ PIGEON_AUTH: auth, PIGEON_URL: urlConfig })
     command: ["bash", "-c",
       '[[ -n ${PIGEON_URL:-} ]] || exit 2; exec 4< <(printf "%s" "$PIGEON_URL"); '
       + 'args=(-sS -g -X PUT -o /dev/null --connect-timeout 15 --max-time 30 -A "omarchy-pigeon/1.0" -K /dev/fd/4); '
       + 'if [[ -n ${PIGEON_AUTH:-} ]]; then exec 3< <(printf "Authorization: %s\\n" "$PIGEON_AUTH"); args+=(-H @/dev/fd/3); fi; '
-      + 'curl "${args[@]}"']
-    onExited: function(exitCode) { root.runNextClear() }
+      + 'curl "${args[@]}" -w "%{http_code}"']
+    stdout: StdioCollector {
+      id: clearOut
+      waitForEnd: true
+    }
+    onExited: function(exitCode) { root.finishClear(exitCode, parseInt(String(clearOut.text || "").trim(), 10) || 0, topic) }
   }
 
   function applyRemoteClear(sequenceId, topic) {
@@ -1057,7 +1094,8 @@ Item {
         urgent: root.urgentUnreadCount,
         total: root.messages.length,
         muted: root.muted,
-        lastError: root.lastError
+        lastError: root.lastError,
+        syncError: root.syncError
       })
     }
 
