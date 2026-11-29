@@ -92,6 +92,7 @@ Panel {
   property int composePriority: 3
 
   property bool settingsOpen: false
+  onSettingsOpenChanged: panelFlick.contentY = 0
   property string settingsStatus: ""
   property bool settingsError: false
   property string dServer: ""
@@ -537,651 +538,679 @@ Panel {
         }
       }
 
-      Column {
-        id: column
+      Flickable {
+        id: panelFlick
         anchors.fill: parent
-        spacing: Style.space(12)
+        contentWidth: width
+        contentHeight: column.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-        Item {
-          width: parent.width
-          implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, headerActions.implicitHeight)
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: if (interactive) Qt.callLater(revealFocused)
 
-          Text {
-            id: heroIcon
-            textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.heroGlyph
-            color: root.service && root.service.urgentUnreadCount > 0 ? root.urgentColor : root.fg
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.display
-            opacity: root.connected || root.unread > 0 ? 1.0 : 0.5
+        function revealFocused() {
+          var item = focusedItem
+          var owner = item
+          while (owner && owner !== column) owner = owner.parent
+          if (!owner) return
+          var top = item.mapToItem(column, 0, 0).y
+          var bottom = top + item.height
+          var next = contentY
+          if (top < next) next = top
+          else if (bottom > next + height) next = bottom - height
+          contentY = Math.max(0, Math.min(next, contentHeight - height))
+        }
+
+        Column {
+          id: column
+          width: panelFlick.width
+          spacing: Style.space(12)
+
+          Item {
+            width: parent.width
+            implicitHeight: Math.max(heroIcon.implicitHeight, heroLabels.implicitHeight, headerActions.implicitHeight)
+
+            Text {
+              id: heroIcon
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.heroGlyph
+              color: root.service && root.service.urgentUnreadCount > 0 ? root.urgentColor : root.fg
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.display
+              opacity: root.connected || root.unread > 0 ? 1.0 : 0.5
+            }
+
+            Column {
+              id: heroLabels
+              anchors.left: heroIcon.right
+              anchors.leftMargin: Style.space(14)
+              anchors.right: headerActions.left
+              anchors.rightMargin: Style.space(10)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(2)
+
+              Text {
+                textFormat: Text.PlainText
+                text: "Pigeon"
+                color: root.fg
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.title
+                font.bold: true
+                elide: Text.ElideRight
+                width: parent.width
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                text: root.statusCaps
+                color: root.service && root.service.status === "error" ? root.urgentColor : Qt.darker(root.fg, 1.4)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+                font.letterSpacing: 1.2
+                elide: Text.ElideRight
+                width: parent.width
+              }
+            }
+
+            Row {
+              id: headerActions
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(2)
+
+              PanelActionButton {
+                iconText: "󰏫"
+                tooltipText: "Compose (c)"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                hasCursor: root.composeOpen
+                onClicked: root.toggleCompose()
+              }
+              PanelActionButton {
+                iconText: "󰍉"
+                tooltipText: "Search (/)"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                hasCursor: root.searchOpen
+                onClicked: root.toggleSearch()
+              }
+              PanelActionButton {
+                iconText: "󰄬"
+                tooltipText: root.topicFilter ? "Mark #" + root.topicFilter + " read (u)" : "Mark all read (u)"
+                enabled: root.unread > 0
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                onClicked: if (root.service) root.service.markAllRead(root.topicFilter)
+              }
+              PanelActionButton {
+                iconText: root.muted ? "󰂚" : "󰂛"
+                tooltipText: root.muted ? "Unmute toasts (m)" : "Mute toasts (m)"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                hasCursor: root.muted
+                onClicked: if (root.service) root.service.toggleMute()
+              }
+              PanelActionButton {
+                iconText: "󰑓"
+                tooltipText: "Reload history from the server (r)"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                onClicked: if (root.service) root.service.reload()
+              }
+              PanelActionButton {
+                iconText: "󰆴"
+                tooltipText: root.topicFilter ? "Clear #" + root.topicFilter + " (D)" : "Clear inbox (D)"
+                enabled: root.rows.length > 0
+                foreground: root.fg
+                hoverColor: root.urgentColor
+                fontFamily: root.fontFamily
+                onClicked: root.requestClear()
+              }
+              PanelActionButton {
+                iconText: "󰒓"
+                tooltipText: root.settingsOpen ? "Back to inbox (s)" : "Settings (s)"
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                hasCursor: root.settingsOpen
+                onClicked: root.toggleSettings()
+              }
+            }
+          }
+
+          FocusScope {
+            id: settingsScope
+            visible: root.settingsOpen
+            width: parent.width
+            implicitHeight: settingsColumn.implicitHeight
+            Keys.onPressed: function(event) {
+              if (event.key === Qt.Key_Escape) { root.closeSettings(); event.accepted = true }
+            }
+
+            component FieldLabel: Text {
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+
+            component SettingsToggle: Toggle {
+              width: parent.width
+              foreground: root.fg
+              fontFamily: root.fontFamily
+              titleSize: Style.font.body
+            }
+
+            Column {
+              id: settingsColumn
+              width: parent.width
+              spacing: Style.space(8)
+
+              PanelSeparator { foreground: root.fg }
+
+              PanelSectionHeader { text: "SERVER"; foreground: root.fg; fontFamily: root.fontFamily }
+
+              FieldLabel { text: "Server URL" }
+              TextField {
+                id: sServer
+                width: parent.width
+                placeholderText: "https://ntfy.example.com"
+                foreground: root.fg
+                font.family: root.fontFamily
+                onTextChanged: root.dServer = text
+                Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+              }
+
+              FieldLabel { text: "Topics (comma separated)" }
+              TextField {
+                id: sTopics
+                width: parent.width
+                placeholderText: "alerts,home,backups"
+                foreground: root.fg
+                font.family: root.fontFamily
+                onTextChanged: root.dTopics = text
+                Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+              }
+
+              FieldLabel { text: "Authentication" }
+              Row {
+                spacing: Style.space(4)
+                Repeater {
+                  model: [{ v: "none", l: "None" }, { v: "token", l: "Access token" }, { v: "basic", l: "Username + password" }]
+                  Button {
+                    required property var modelData
+                    text: modelData.l
+                    selected: root.dAuth === modelData.v
+                    bordered: true
+                    focusable: true
+                    foreground: root.fg
+                    fontFamily: root.fontFamily
+                    fontSize: Style.font.caption
+                    onClicked: root.dAuth = modelData.v
+                  }
+                }
+              }
+
+              FieldLabel { visible: root.dAuth === "token"; text: "Access token" }
+              TextField {
+                id: sToken
+                visible: root.dAuth === "token"
+                width: parent.width
+                placeholderText: "tk_…"
+                password: true
+                foreground: root.fg
+                font.family: root.fontFamily
+                onTextChanged: root.dToken = text
+                Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+              }
+
+              Row {
+                visible: root.dAuth === "basic"
+                width: parent.width
+                spacing: Style.space(6)
+                Column {
+                  width: (parent.width - Style.space(6)) / 2
+                  spacing: Style.space(4)
+                  FieldLabel { text: "Username" }
+                  TextField {
+                    id: sUser
+                    width: parent.width
+                    foreground: root.fg
+                    font.family: root.fontFamily
+                    onTextChanged: root.dUser = text
+                    Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+                  }
+                }
+                Column {
+                  width: (parent.width - Style.space(6)) / 2
+                  spacing: Style.space(4)
+                  FieldLabel { text: "Password" }
+                  TextField {
+                    id: sPass
+                    width: parent.width
+                    password: true
+                    foreground: root.fg
+                    font.family: root.fontFamily
+                    onTextChanged: root.dPass = text
+                    Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+                  }
+                }
+              }
+
+              SettingsToggle {
+                label: "Sync read state"
+                description: "Clear messages on the server when you read them. Needs write access and ntfy 2.16 or newer"
+                checked: root.dSyncRead
+                onClicked: root.dSyncRead = !root.dSyncRead
+              }
+
+              PanelSectionHeader { text: "NOTIFICATIONS"; foreground: root.fg; fontFamily: root.fontFamily; topPadding: Style.space(6) }
+
+              SettingsToggle {
+                label: "Desktop toasts"
+                description: "Show an Omarchy toast for every new message"
+                checked: root.dToasts
+                onClicked: root.dToasts = !root.dToasts
+              }
+
+              Button {
+                iconText: Model.priorityGlyph(root.dMinPriority)
+                text: "Toast from priority " + root.dMinPriority + " (" + root.priorityCaption(root.dMinPriority) + ") and up"
+                enabled: root.dToasts
+                bordered: true
+                focusable: true
+                foreground: root.fg
+                fontFamily: root.fontFamily
+                fontSize: Style.font.caption
+                tooltipText: "Click to cycle 1–5"
+                onClicked: root.cycleMinPriority()
+              }
+
+              SettingsToggle {
+                label: "Notification sound"
+                description: "Play a short chime with each toast"
+                enabled: root.dToasts
+                opacity: root.dToasts ? 1 : 0.5
+                checked: root.dSound
+                onClicked: root.dSound = !root.dSound
+              }
+
+              SettingsToggle {
+                label: "Allow HTTP actions"
+                description: "Let publishers attach buttons that send HTTP requests from this machine"
+                checked: root.dAllowHttp
+                onClicked: root.dAllowHttp = !root.dAllowHttp
+              }
+
+              PanelSectionHeader { text: "BAR"; foreground: root.fg; fontFamily: root.fontFamily; topPadding: Style.space(6) }
+
+              SettingsToggle {
+                label: "Show unread count"
+                checked: root.dShowCount
+                onClicked: root.dShowCount = !root.dShowCount
+              }
+
+              SettingsToggle {
+                label: "Show the count when it is zero"
+                enabled: root.dShowCount
+                opacity: root.dShowCount ? 1 : 0.5
+                checked: root.dShowZero
+                onClicked: root.dShowZero = !root.dShowZero
+              }
+
+              Row {
+                id: bottomFields
+                width: parent.width
+                spacing: Style.space(6)
+                readonly property real colWidth: (width - spacing * 2) / 3
+                Column {
+                  width: bottomFields.colWidth
+                  spacing: Style.space(4)
+                  FieldLabel { text: "Bar glyph" }
+                  TextField {
+                    id: sGlyph
+                    width: parent.width
+                    placeholderText: "󱗆"
+                    foreground: root.fg
+                    font.family: root.fontFamily
+                    onTextChanged: root.dGlyph = text
+                    Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+                  }
+                }
+                Column {
+                  width: bottomFields.colWidth
+                  spacing: Style.space(4)
+                  FieldLabel { text: "Backfill on first run" }
+                  TextField {
+                    id: sBackfill
+                    width: parent.width
+                    placeholderText: "all"
+                    foreground: root.fg
+                    font.family: root.fontFamily
+                    onTextChanged: root.dBackfill = text
+                    Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+                  }
+                }
+                Column {
+                  width: bottomFields.colWidth
+                  spacing: Style.space(4)
+                  FieldLabel { text: "Messages kept" }
+                  TextField {
+                    id: sMax
+                    width: parent.width
+                    placeholderText: "200"
+                    foreground: root.fg
+                    font.family: root.fontFamily
+                    onTextChanged: root.dMaxMessages = text
+                    Keys.onPressed: function(event) { root.handleSettingsKey(event) }
+                  }
+                }
+              }
+
+              PanelSeparator { foreground: root.fg }
+
+              Item {
+                width: parent.width
+                implicitHeight: Math.max(settingsButtons.implicitHeight, settingsStatusText.implicitHeight)
+
+                Row {
+                  id: settingsButtons
+                  spacing: Style.space(6)
+                  anchors.left: parent.left
+                  anchors.verticalCenter: parent.verticalCenter
+
+                  Button {
+                    id: saveButton
+                    iconText: "󰆓"
+                    text: "Save"
+                    width: Math.max(implicitWidth, cancelButton.implicitWidth)
+                    height: Math.max(implicitHeight, cancelButton.implicitHeight)
+                    bordered: true
+                    focusable: true
+                    foreground: root.fg
+                    fontFamily: root.fontFamily
+                    fontSize: Style.font.caption
+                    tooltipText: "Enter"
+                    onClicked: root.saveSettings()
+                  }
+                  Button {
+                    id: cancelButton
+                    text: "Cancel"
+                    width: Math.max(implicitWidth, saveButton.implicitWidth)
+                    height: Math.max(implicitHeight, saveButton.implicitHeight)
+                    bordered: true
+                    focusable: true
+                    foreground: root.fg
+                    fontFamily: root.fontFamily
+                    fontSize: Style.font.caption
+                    tooltipText: "Esc"
+                    onClicked: root.closeSettings()
+                  }
+                }
+
+                Text {
+                  id: settingsStatusText
+                  textFormat: Text.PlainText
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Math.max(0, parent.width - settingsButtons.implicitWidth - Style.space(10))
+                  horizontalAlignment: Text.AlignRight
+                  wrapMode: Text.Wrap
+                  text: root.settingsStatus || "Saved to shell.json · Tab moves between fields"
+                  color: root.settingsError ? root.urgentColor : root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+            }
           }
 
           Column {
-            id: heroLabels
-            anchors.left: heroIcon.right
-            anchors.leftMargin: Style.space(14)
-            anchors.right: headerActions.left
-            anchors.rightMargin: Style.space(10)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(2)
+            visible: !root.configured && !root.settingsOpen
+            width: parent.width
+            spacing: Style.space(6)
+
+            PanelSeparator { foreground: root.fg }
 
             Text {
               textFormat: Text.PlainText
-              text: "Pigeon"
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: root.service && root.service.authIncomplete
+                ? "Auth mode \"" + root.service.authMode + "\" is set but no credentials are configured."
+                : "Point Pigeon at a ntfy server and one or more topics to start receiving messages."
               color: root.fg
               font.family: root.fontFamily
-              font.pixelSize: Style.font.title
-              font.bold: true
-              elide: Text.ElideRight
-              width: parent.width
+              font.pixelSize: Style.font.bodySmall
             }
 
             Text {
               textFormat: Text.PlainText
-              text: root.statusCaps
-              color: root.service && root.service.status === "error" ? root.urgentColor : Qt.darker(root.fg, 1.4)
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: "Press s or the gear to open settings, or from a terminal:\nomarchy bar set xyzlab.pigeon server https://ntfy.example.com\nomarchy bar set xyzlab.pigeon topics alerts,home"
+              color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
-              font.bold: true
-              font.letterSpacing: 1.2
-              elide: Text.ElideRight
-              width: parent.width
             }
           }
 
-          Row {
-            id: headerActions
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(2)
-
-            PanelActionButton {
-              iconText: "󰏫"
-              tooltipText: "Compose (c)"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              hasCursor: root.composeOpen
-              onClicked: root.toggleCompose()
-            }
-            PanelActionButton {
-              iconText: "󰍉"
-              tooltipText: "Search (/)"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              hasCursor: root.searchOpen
-              onClicked: root.toggleSearch()
-            }
-            PanelActionButton {
-              iconText: "󰄬"
-              tooltipText: root.topicFilter ? "Mark #" + root.topicFilter + " read (u)" : "Mark all read (u)"
-              enabled: root.unread > 0
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              onClicked: if (root.service) root.service.markAllRead(root.topicFilter)
-            }
-            PanelActionButton {
-              iconText: root.muted ? "󰂚" : "󰂛"
-              tooltipText: root.muted ? "Unmute toasts (m)" : "Mute toasts (m)"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              hasCursor: root.muted
-              onClicked: if (root.service) root.service.toggleMute()
-            }
-            PanelActionButton {
-              iconText: "󰑓"
-              tooltipText: "Reload history from the server (r)"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              onClicked: if (root.service) root.service.reload()
-            }
-            PanelActionButton {
-              iconText: "󰆴"
-              tooltipText: root.topicFilter ? "Clear #" + root.topicFilter + " (D)" : "Clear inbox (D)"
-              enabled: root.rows.length > 0
-              foreground: root.fg
-              hoverColor: root.urgentColor
-              fontFamily: root.fontFamily
-              onClicked: root.requestClear()
-            }
-            PanelActionButton {
-              iconText: "󰒓"
-              tooltipText: root.settingsOpen ? "Back to inbox (s)" : "Settings (s)"
-              foreground: root.fg
-              fontFamily: root.fontFamily
-              hasCursor: root.settingsOpen
-              onClicked: root.toggleSettings()
-            }
-          }
-        }
-
-        FocusScope {
-          id: settingsScope
-          visible: root.settingsOpen
-          width: parent.width
-          implicitHeight: settingsColumn.implicitHeight
-          Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape) { root.closeSettings(); event.accepted = true }
-          }
-
-          component FieldLabel: Text {
+          Text {
             textFormat: Text.PlainText
-            color: root.dim
+            visible: !root.settingsOpen && root.configured && root.errorText !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: root.errorText
+            color: root.urgentColor
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
 
-          component SettingsToggle: Toggle {
+          PanelSeparator {
+            visible: !root.settingsOpen && (root.showTabs || root.searchOpen || root.composeOpen || root.rows.length > 0)
+            foreground: root.fg
+          }
+
+          TopicStrip {
+            visible: root.showTabs && !root.settingsOpen
             width: parent.width
+            tabs: root.topicTabs
+            current: root.topicFilter
             foreground: root.fg
             fontFamily: root.fontFamily
-            titleSize: Style.font.body
+            onPicked: function(topic) { root.topicFilter = topic }
+          }
+
+          TextField {
+            id: searchField
+            visible: root.searchOpen && !root.settingsOpen
+            width: parent.width
+            placeholderText: "Filter messages"
+            foreground: root.fg
+            font.family: root.fontFamily
+            onTextChanged: root.query = text
+            Keys.onPressed: function(event) { root.handleEditorKey(event, "search") }
           }
 
           Column {
-            id: settingsColumn
+            visible: root.composeOpen && !root.settingsOpen
             width: parent.width
-            spacing: Style.space(8)
+            spacing: Style.space(6)
 
-            PanelSeparator { foreground: root.fg }
-
-            PanelSectionHeader { text: "SERVER"; foreground: root.fg; fontFamily: root.fontFamily }
-
-            FieldLabel { text: "Server URL" }
-            TextField {
-              id: sServer
-              width: parent.width
-              placeholderText: "https://ntfy.example.com"
-              foreground: root.fg
-              font.family: root.fontFamily
-              onTextChanged: root.dServer = text
-              Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-            }
-
-            FieldLabel { text: "Topics (comma separated)" }
-            TextField {
-              id: sTopics
-              width: parent.width
-              placeholderText: "alerts,home,backups"
-              foreground: root.fg
-              font.family: root.fontFamily
-              onTextChanged: root.dTopics = text
-              Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-            }
-
-            FieldLabel { text: "Authentication" }
-            Row {
-              spacing: Style.space(4)
-              Repeater {
-                model: [{ v: "none", l: "None" }, { v: "token", l: "Access token" }, { v: "basic", l: "Username + password" }]
-                Button {
-                  required property var modelData
-                  text: modelData.l
-                  selected: root.dAuth === modelData.v
-                  bordered: true
-                  focusable: true
-                  foreground: root.fg
-                  fontFamily: root.fontFamily
-                  fontSize: Style.font.caption
-                  onClicked: root.dAuth = modelData.v
-                }
-              }
-            }
-
-            FieldLabel { visible: root.dAuth === "token"; text: "Access token" }
-            TextField {
-              id: sToken
-              visible: root.dAuth === "token"
-              width: parent.width
-              placeholderText: "tk_…"
-              password: true
-              foreground: root.fg
-              font.family: root.fontFamily
-              onTextChanged: root.dToken = text
-              Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-            }
-
-            Row {
-              visible: root.dAuth === "basic"
-              width: parent.width
-              spacing: Style.space(6)
-              Column {
-                width: (parent.width - Style.space(6)) / 2
-                spacing: Style.space(4)
-                FieldLabel { text: "Username" }
-                TextField {
-                  id: sUser
-                  width: parent.width
-                  foreground: root.fg
-                  font.family: root.fontFamily
-                  onTextChanged: root.dUser = text
-                  Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-                }
-              }
-              Column {
-                width: (parent.width - Style.space(6)) / 2
-                spacing: Style.space(4)
-                FieldLabel { text: "Password" }
-                TextField {
-                  id: sPass
-                  width: parent.width
-                  password: true
-                  foreground: root.fg
-                  font.family: root.fontFamily
-                  onTextChanged: root.dPass = text
-                  Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-                }
-              }
-            }
-
-            SettingsToggle {
-              label: "Sync read state"
-              description: "Clear messages on the server when you read them. Needs write access and ntfy 2.16 or newer"
-              checked: root.dSyncRead
-              onClicked: root.dSyncRead = !root.dSyncRead
-            }
-
-            PanelSectionHeader { text: "NOTIFICATIONS"; foreground: root.fg; fontFamily: root.fontFamily; topPadding: Style.space(6) }
-
-            SettingsToggle {
-              label: "Desktop toasts"
-              description: "Show an Omarchy toast for every new message"
-              checked: root.dToasts
-              onClicked: root.dToasts = !root.dToasts
-            }
-
-            Button {
-              iconText: Model.priorityGlyph(root.dMinPriority)
-              text: "Toast from priority " + root.dMinPriority + " (" + root.priorityCaption(root.dMinPriority) + ") and up"
-              enabled: root.dToasts
-              bordered: true
-              focusable: true
+            PanelSectionHeader {
+              text: "SEND A MESSAGE"
               foreground: root.fg
               fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              tooltipText: "Click to cycle 1–5"
-              onClicked: root.cycleMinPriority()
             }
 
-            SettingsToggle {
-              label: "Notification sound"
-              description: "Play a short chime with each toast"
-              enabled: root.dToasts
-              opacity: root.dToasts ? 1 : 0.5
-              checked: root.dSound
-              onClicked: root.dSound = !root.dSound
-            }
-
-            SettingsToggle {
-              label: "Allow HTTP actions"
-              description: "Let publishers attach buttons that send HTTP requests from this machine"
-              checked: root.dAllowHttp
-              onClicked: root.dAllowHttp = !root.dAllowHttp
-            }
-
-            PanelSectionHeader { text: "BAR"; foreground: root.fg; fontFamily: root.fontFamily; topPadding: Style.space(6) }
-
-            SettingsToggle {
-              label: "Show unread count"
-              checked: root.dShowCount
-              onClicked: root.dShowCount = !root.dShowCount
-            }
-
-            SettingsToggle {
-              label: "Show the count when it is zero"
-              enabled: root.dShowCount
-              opacity: root.dShowCount ? 1 : 0.5
-              checked: root.dShowZero
-              onClicked: root.dShowZero = !root.dShowZero
+            TopicStrip {
+              visible: root.composeTopics.length > 0
+              width: parent.width
+              tabs: root.composeTopics
+              current: topicField.text
+              bordered: true
+              foreground: root.fg
+              fontFamily: root.fontFamily
+              onPicked: function(topic) {
+                topicField.text = topic
+                messageField.forceActiveFocus()
+              }
             }
 
             Row {
-              id: bottomFields
               width: parent.width
               spacing: Style.space(6)
-              readonly property real colWidth: (width - spacing * 2) / 3
-              Column {
-                width: bottomFields.colWidth
-                spacing: Style.space(4)
-                FieldLabel { text: "Bar glyph" }
-                TextField {
-                  id: sGlyph
-                  width: parent.width
-                  placeholderText: "󱗆"
-                  foreground: root.fg
-                  font.family: root.fontFamily
-                  onTextChanged: root.dGlyph = text
-                  Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-                }
+
+              TextField {
+                id: topicField
+                width: Style.space(140)
+                placeholderText: "topic"
+                foreground: root.fg
+                font.family: root.fontFamily
+                Keys.onPressed: function(event) { root.handleEditorKey(event, "topic") }
               }
-              Column {
-                width: bottomFields.colWidth
-                spacing: Style.space(4)
-                FieldLabel { text: "Backfill on first run" }
-                TextField {
-                  id: sBackfill
-                  width: parent.width
-                  placeholderText: "all"
-                  foreground: root.fg
-                  font.family: root.fontFamily
-                  onTextChanged: root.dBackfill = text
-                  Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-                }
-              }
-              Column {
-                width: bottomFields.colWidth
-                spacing: Style.space(4)
-                FieldLabel { text: "Messages kept" }
-                TextField {
-                  id: sMax
-                  width: parent.width
-                  placeholderText: "200"
-                  foreground: root.fg
-                  font.family: root.fontFamily
-                  onTextChanged: root.dMaxMessages = text
-                  Keys.onPressed: function(event) { root.handleSettingsKey(event) }
-                }
+
+              TextField {
+                id: titleField
+                width: parent.width - topicField.width - Style.space(6)
+                placeholderText: "Title (optional)"
+                foreground: root.fg
+                font.family: root.fontFamily
+                Keys.onPressed: function(event) { root.handleEditorKey(event, "title") }
               }
             }
 
-            PanelSeparator { foreground: root.fg }
+            TextField {
+              id: messageField
+              width: parent.width
+              placeholderText: "Message, Enter sends, Esc closes"
+              foreground: root.fg
+              font.family: root.fontFamily
+              Keys.onPressed: function(event) { root.handleEditorKey(event, "message") }
+            }
 
             Item {
               width: parent.width
-              implicitHeight: Math.max(settingsButtons.implicitHeight, settingsStatusText.implicitHeight)
+              implicitHeight: Math.max(composeControls.implicitHeight, composeStatus.implicitHeight)
 
               Row {
-                id: settingsButtons
+                id: composeControls
                 spacing: Style.space(6)
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
 
                 Button {
-                  id: saveButton
-                  iconText: "󰆓"
-                  text: "Save"
-                  width: Math.max(implicitWidth, cancelButton.implicitWidth)
-                  height: Math.max(implicitHeight, cancelButton.implicitHeight)
-                  bordered: true
-                  focusable: true
-                  foreground: root.fg
+                  iconText: Model.priorityGlyph(root.composePriority)
+                  text: "Priority " + root.priorityCaption(root.composePriority)
+                  foreground: root.composePriority >= 5 ? root.urgentColor : root.fg
                   fontFamily: root.fontFamily
                   fontSize: Style.font.caption
-                  tooltipText: "Enter"
-                  onClicked: root.saveSettings()
+                  bordered: true
+                  tooltipText: "Click to cycle priority"
+                  onClicked: root.cyclePriority()
                 }
+
                 Button {
-                  id: cancelButton
-                  text: "Cancel"
-                  width: Math.max(implicitWidth, saveButton.implicitWidth)
-                  height: Math.max(implicitHeight, saveButton.implicitHeight)
-                  bordered: true
-                  focusable: true
+                  iconText: "󰒊"
+                  text: root.service && root.service.publishing ? "Sending…" : "Send"
+                  enabled: !!root.service && !root.service.publishing
                   foreground: root.fg
                   fontFamily: root.fontFamily
                   fontSize: Style.font.caption
-                  tooltipText: "Esc"
-                  onClicked: root.closeSettings()
+                  bordered: true
+                  onClicked: root.sendCompose()
                 }
               }
 
               Text {
-                id: settingsStatusText
+                id: composeStatus
                 textFormat: Text.PlainText
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, parent.width - settingsButtons.implicitWidth - Style.space(10))
+                width: Math.max(0, parent.width - composeControls.implicitWidth - Style.space(10))
                 horizontalAlignment: Text.AlignRight
-                wrapMode: Text.Wrap
-                text: root.settingsStatus || "Saved to shell.json · Tab moves between fields"
-                color: root.settingsError ? root.urgentColor : root.dim
+                elide: Text.ElideRight
+                text: root.service ? root.service.publishStatus : ""
+                color: root.service && root.service.publishOk ? root.accent : (root.service && root.service.publishStatus && !root.service.publishing ? root.urgentColor : root.dim)
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.caption
               }
             }
+
+            PanelSeparator { foreground: root.fg }
           }
-        }
 
-        Column {
-          visible: !root.configured && !root.settingsOpen
-          width: parent.width
-          spacing: Style.space(6)
+          ListView {
+            id: list
+            width: parent.width
+            height: Math.min(contentHeight, Style.space(460))
+            visible: root.rows.length > 0 && !root.settingsOpen
+            spacing: Style.space(4)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
 
-          PanelSeparator { foreground: root.fg }
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            model: root.rows
+            currentIndex: root.cursorActive ? root.selectedIndex : -1
+            onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(keepCurrentVisible)
+            function keepCurrentVisible() {
+              if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
+            }
+
+            delegate: MessageRow {
+              required property var modelData
+              required property int index
+              width: ListView.view.width
+              message: modelData
+              rowIndex: index
+              expanded: root.expandedId === modelData.id
+              showTopic: root.topicFilter === ""
+              allowHttp: root.service ? root.service.allowHttpActions : false
+              service: root.service
+              fg: root.fg
+              dim: root.dim
+              accent: root.accent
+              urgentColor: root.urgentColor
+              fontFamily: root.fontFamily
+              nowMs: root.nowMs
+              hasCursor: root.cursorActive && root.selectedIndex === index
+              onHovered: function(i) { root.cursorActive = true; root.selectedIndex = i }
+              onActivated: function(i) { root.activateRow(i) }
+            }
+          }
 
           Text {
             textFormat: Text.PlainText
+            visible: root.rows.length === 0 && root.configured && !root.settingsOpen
             width: parent.width
             wrapMode: Text.Wrap
-            text: root.service && root.service.authIncomplete
-              ? "Auth mode \"" + root.service.authMode + "\" is set but no credentials are configured."
-              : "Point Pigeon at a ntfy server and one or more topics to start receiving messages."
-            color: root.fg
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.bodySmall
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: "Press s or the gear to open settings, or from a terminal:\nomarchy bar set xyzlab.pigeon server https://ntfy.example.com\nomarchy bar set xyzlab.pigeon topics alerts,home"
+            text: root.query !== ""
+              ? "Nothing matches \"" + root.query + "\""
+              : (root.topicFilter ? "No messages in #" + root.topicFilter + " yet" : (root.connected ? "Inbox is empty, waiting for messages" : "No messages yet"))
             color: root.dim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          visible: !root.settingsOpen && root.configured && root.errorText !== ""
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: root.errorText
-          color: root.urgentColor
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-        }
-
-        PanelSeparator {
-          visible: !root.settingsOpen && (root.showTabs || root.searchOpen || root.composeOpen || root.rows.length > 0)
-          foreground: root.fg
-        }
-
-        TopicStrip {
-          visible: root.showTabs && !root.settingsOpen
-          width: parent.width
-          tabs: root.topicTabs
-          current: root.topicFilter
-          foreground: root.fg
-          fontFamily: root.fontFamily
-          onPicked: function(topic) { root.topicFilter = topic }
-        }
-
-        TextField {
-          id: searchField
-          visible: root.searchOpen && !root.settingsOpen
-          width: parent.width
-          placeholderText: "Filter messages"
-          foreground: root.fg
-          font.family: root.fontFamily
-          onTextChanged: root.query = text
-          Keys.onPressed: function(event) { root.handleEditorKey(event, "search") }
-        }
-
-        Column {
-          visible: root.composeOpen && !root.settingsOpen
-          width: parent.width
-          spacing: Style.space(6)
-
-          PanelSectionHeader {
-            text: "SEND A MESSAGE"
-            foreground: root.fg
-            fontFamily: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            font.italic: true
           }
 
-          TopicStrip {
-            visible: root.composeTopics.length > 0
+          Text {
+            visible: root.rows.length > 0 && !root.composeOpen && !root.settingsOpen
             width: parent.width
-            tabs: root.composeTopics
-            current: topicField.text
-            bordered: true
-            foreground: root.fg
-            fontFamily: root.fontFamily
-            onPicked: function(topic) {
-              topicField.text = topic
-              messageField.forceActiveFocus()
-            }
-          }
-
-          Row {
-            width: parent.width
-            spacing: Style.space(6)
-
-            TextField {
-              id: topicField
-              width: Style.space(140)
-              placeholderText: "topic"
-              foreground: root.fg
-              font.family: root.fontFamily
-              Keys.onPressed: function(event) { root.handleEditorKey(event, "topic") }
-            }
-
-            TextField {
-              id: titleField
-              width: parent.width - topicField.width - Style.space(6)
-              placeholderText: "Title (optional)"
-              foreground: root.fg
-              font.family: root.fontFamily
-              Keys.onPressed: function(event) { root.handleEditorKey(event, "title") }
-            }
-          }
-
-          TextField {
-            id: messageField
-            width: parent.width
-            placeholderText: "Message, Enter sends, Esc closes"
-            foreground: root.fg
+            textFormat: Text.PlainText
+            text: "j/k move · ⏎ expand · o link · d delete · u read all · c compose · / search · s settings"
+            color: Qt.darker(root.fg, 1.8)
             font.family: root.fontFamily
-            Keys.onPressed: function(event) { root.handleEditorKey(event, "message") }
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
           }
-
-          Item {
-            width: parent.width
-            implicitHeight: Math.max(composeControls.implicitHeight, composeStatus.implicitHeight)
-
-            Row {
-              id: composeControls
-              spacing: Style.space(6)
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-
-              Button {
-                iconText: Model.priorityGlyph(root.composePriority)
-                text: "Priority " + root.priorityCaption(root.composePriority)
-                foreground: root.composePriority >= 5 ? root.urgentColor : root.fg
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                bordered: true
-                tooltipText: "Click to cycle priority"
-                onClicked: root.cyclePriority()
-              }
-
-              Button {
-                iconText: "󰒊"
-                text: root.service && root.service.publishing ? "Sending…" : "Send"
-                enabled: !!root.service && !root.service.publishing
-                foreground: root.fg
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                bordered: true
-                onClicked: root.sendCompose()
-              }
-            }
-
-            Text {
-              id: composeStatus
-              textFormat: Text.PlainText
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              width: Math.max(0, parent.width - composeControls.implicitWidth - Style.space(10))
-              horizontalAlignment: Text.AlignRight
-              elide: Text.ElideRight
-              text: root.service ? root.service.publishStatus : ""
-              color: root.service && root.service.publishOk ? root.accent : (root.service && root.service.publishStatus && !root.service.publishing ? root.urgentColor : root.dim)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-
-          PanelSeparator { foreground: root.fg }
-        }
-
-        ListView {
-          id: list
-          width: parent.width
-          height: Math.min(contentHeight, Style.space(460))
-          visible: root.rows.length > 0 && !root.settingsOpen
-          spacing: Style.space(4)
-          clip: true
-          boundsBehavior: Flickable.StopAtBounds
-          interactive: contentHeight > height
-
-          ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-
-          model: root.rows
-          currentIndex: root.cursorActive ? root.selectedIndex : -1
-          onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(keepCurrentVisible)
-          function keepCurrentVisible() {
-            if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
-          }
-
-          delegate: MessageRow {
-            required property var modelData
-            required property int index
-            width: ListView.view.width
-            message: modelData
-            rowIndex: index
-            expanded: root.expandedId === modelData.id
-            showTopic: root.topicFilter === ""
-            allowHttp: root.service ? root.service.allowHttpActions : false
-            service: root.service
-            fg: root.fg
-            dim: root.dim
-            accent: root.accent
-            urgentColor: root.urgentColor
-            fontFamily: root.fontFamily
-            nowMs: root.nowMs
-            hasCursor: root.cursorActive && root.selectedIndex === index
-            onHovered: function(i) { root.cursorActive = true; root.selectedIndex = i }
-            onActivated: function(i) { root.activateRow(i) }
-          }
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          visible: root.rows.length === 0 && root.configured && !root.settingsOpen
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: root.query !== ""
-            ? "Nothing matches \"" + root.query + "\""
-            : (root.topicFilter ? "No messages in #" + root.topicFilter + " yet" : (root.connected ? "Inbox is empty, waiting for messages" : "No messages yet"))
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.bodySmall
-          font.italic: true
-        }
-
-        Text {
-          visible: root.rows.length > 0 && !root.composeOpen && !root.settingsOpen
-          width: parent.width
-          textFormat: Text.PlainText
-          text: "j/k move · ⏎ expand · o link · d delete · u read all · c compose · / search · s settings"
-          color: Qt.darker(root.fg, 1.8)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
         }
       }
 
