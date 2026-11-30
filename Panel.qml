@@ -560,7 +560,10 @@ Panel {
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         interactive: contentHeight > height
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar {
+          id: panelScroll
+          policy: ScrollBar.AsNeeded
+        }
 
         readonly property Item focusedItem: Window.activeFocusItem
         onFocusedItemChanged: if (interactive) Qt.callLater(revealFocused)
@@ -590,7 +593,7 @@ Panel {
 
         Column {
           id: column
-          width: panelFlick.width
+          width: panelFlick.width - (panelFlick.interactive ? panelScroll.width + Style.space(6) : 0)
           spacing: Style.space(12)
 
           Item {
