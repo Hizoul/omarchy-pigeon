@@ -42,6 +42,7 @@ Panel {
     confirmOpen = false
     settingsOpen = false
     settingsStatus = ""
+    panelFlick.contentY = 0
   }
 
   function close() {
@@ -200,6 +201,17 @@ Panel {
     if (!rows.length) return
     cursorActive = true
     selectedIndex = Math.max(0, Math.min(rows.length - 1, selectedIndex + dy))
+    revealTimer.restart()
+  }
+
+  Timer {
+    id: revealTimer
+    interval: 30
+    onTriggered: {
+      if (!root.cursorActive || root.settingsOpen) return
+      list.keepCurrentVisible()
+      panelFlick.reveal(list.currentItem)
+    }
   }
 
   function moveTopic(dx) {
@@ -378,6 +390,7 @@ Panel {
   function failSettings(text) {
     settingsError = true
     settingsStatus = text
+    Qt.callLater(function() { panelFlick.reveal(settingsStatusText) })
     return false
   }
 
@@ -552,8 +565,18 @@ Panel {
         readonly property Item focusedItem: Window.activeFocusItem
         onFocusedItemChanged: if (interactive) Qt.callLater(revealFocused)
 
+        Connections {
+          target: panelFlick.focusedItem
+          ignoreUnknownSignals: true
+          function onTextEdited() { panelFlick.revealFocused() }
+          function onCursorPositionChanged() { panelFlick.revealFocused() }
+        }
+
         function revealFocused() {
-          var item = focusedItem
+          reveal(focusedItem)
+        }
+
+        function reveal(item) {
           var owner = item
           while (owner && owner !== column) owner = owner.parent
           if (!owner) return
