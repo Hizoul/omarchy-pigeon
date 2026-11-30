@@ -545,8 +545,8 @@ Panel {
         case "1": root.runSelectedAction(0); break
         case "2": root.runSelectedAction(1); break
         case "3": root.runSelectedAction(2); break
-        case "g": root.selectedIndex = 0; root.cursorActive = root.rows.length > 0; break
-        case "G": root.selectedIndex = Math.max(0, root.rows.length - 1); root.cursorActive = root.rows.length > 0; break
+        case "g": root.moveCursor(-root.rows.length); break
+        case "G": root.moveCursor(root.rows.length); break
         default: break
         }
       }
